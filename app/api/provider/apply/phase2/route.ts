@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prismadb from "@/lib/prismadb";
 import { getEndUser } from "@/lib/admin-access";
 import { notifyAdmins, notifyUser } from "@/lib/send-notification";
+import { push } from "@/lib/i18n";
 import { PRIVATE_REF_PREFIX, isOwnDocumentRef } from "@/lib/r2";
 
 const LEGACY_DOC_HOSTS = new Set(["media.kosmiks.com", "res.cloudinary.com"]);
@@ -108,14 +109,12 @@ export async function POST(req: Request) {
         // P3 → applicant
         notifyUser(
           user.id,
-          "Documents Received",
-          "We're verifying your details now.",
+          push.phase2Submitted(),
           { type: "provider_phase2_submitted" }
         ),
         // A2 → admins
         notifyAdmins(
-          "Verification Submitted",
-          `${legalName} submitted Phase 2 documents`,
+          push.adminPhase2Submitted(legalName),
           { type: "admin_phase2_submitted" }
         ),
       ]);

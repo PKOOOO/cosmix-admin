@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prismadb from "@/lib/prismadb";
 import { getEndUser } from "@/lib/admin-access";
 import { notifyAdmins, notifyUser } from "@/lib/send-notification";
+import { push } from "@/lib/i18n";
 
 // Statuses from which submitting Phase 1 is legitimate: a first application, a
 // re-application after rejection, or an edit while still awaiting review.
@@ -88,14 +89,12 @@ export async function POST(req: Request) {
         // P1 → applicant
         notifyUser(
           user.id,
-          "Application Received",
-          "We've got your details. We'll review them shortly.",
+          push.phase1Submitted(),
           { type: "provider_phase1_submitted" }
         ),
         // A1 → admins
         notifyAdmins(
-          "New Application",
-          `${firstName} ${lastName} applied — Phase 1`,
+          push.adminNewApplication(`${firstName} ${lastName}`),
           { type: "admin_new_application" }
         ),
       ]);

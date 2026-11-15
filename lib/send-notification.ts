@@ -1,5 +1,6 @@
 import prismadb from "./prismadb";
 import { ADMIN_EXTERNAL_ID } from "./service-auth";
+import { toLocale, type PushMessage } from "./i18n";
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 const EXPO_RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
@@ -155,8 +156,7 @@ export async function sendPushNotifications(
  * independently, so it carries its own guard.
  */
 export async function notifyAdmins(
-    title: string,
-    body: string,
+    message: PushMessage,
     data?: object
 ): Promise<void> {
     try {
@@ -165,32 +165,28 @@ export async function notifyAdmins(
                 isAdmin: true,
                 clerkId: { not: ADMIN_EXTERNAL_ID },
             },
-            select: { pushToken: true, pushTokens: { select: { token: true } } },
+            select: { language: true, pushToken: true, pushTokens: { select: { token: true } } },
         });
 
-        const tokens = admins.flatMap((a) => [
-            ...a.pushTokens.map((t) => t.token),
-            ...(a.pushToken ? [a.pushToken] : []),
-        ]);
-
-        if (tokens.length === 0) return;
-
-        await sendPushNotifications(tokens, title, body, data);
+        // One send per language, each admin in their own.
+        for (const locale of ["fi", "en"] as const) {
+            const tokens = admins
+                .filter((a) => toLocale(a.language) === locale)
+                .flatMap((a) => [
+                    ...a.pushTokens.map((t) => t.token),
+                    ...(a.pushToken ? [a.pushToken] : []),
+                ]);
+            if (tokens.length === 0) continue;
+            const { title, body } = message(locale);
+            await sendPushNotifications(tokens, title, body, data);
+        }
     } catch (error) {
         console.error("[PUSH_NOTIFICATION] Failed to notify admins:", error);
     }
 }
 
-/** Compact label for push bodies, e.g. "Mon 2 Jun at 14:00" (same as checkout's). */
-// Bookings are stored in UTC and the server runs in UTC; salons are in Finland.
-export const SALON_TIME_ZONE = "Europe/Helsinki";
-
-export function formatWhen(date: Date | string): string {
-    const d = new Date(date);
-    const day = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: SALON_TIME_ZONE });
-    const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: SALON_TIME_ZONE });
-    return `${day} at ${time}`;
-}
+// Dates and times for pushes live in lib/i18n.ts (per language).
+export { SALON_TIME_ZONE, formatWhen } from "./i18n";
 
 /**
  * Push to every device of one user, if they have any. Skips the synthetic service
@@ -200,15 +196,14 @@ export function formatWhen(date: Date | string): string {
  */
 export async function notifyUser(
     userId: string | null | undefined,
-    title: string,
-    body: string,
+    message: PushMessage,
     data?: object
 ): Promise<void> {
     if (!userId) return;
     try {
         const user = await prismadb.user.findUnique({
             where: { id: userId },
-            select: { pushToken: true, clerkId: true, pushTokens: { select: { token: true } } },
+            select: { language: true, pushToken: true, clerkId: true, pushTokens: { select: { token: true } } },
         });
         if (!user || user.clerkId === ADMIN_EXTERNAL_ID) return;
         // Every device the user has signed in on, plus the legacy single column.
@@ -216,6 +211,7 @@ export async function notifyUser(
             ...user.pushTokens.map((t) => t.token),
             ...(user.pushToken ? [user.pushToken] : []),
         ];
+        const { title, body } = message(toLocale(user.language));
         await sendPushNotifications(tokens, title, body, data);
     } catch (error) {
         console.error("[PUSH_NOTIFICATION] Failed to notify user:", error);

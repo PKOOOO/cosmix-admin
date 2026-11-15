@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prismadb from "@/lib/prismadb";
 import { getEndUser } from "@/lib/admin-access";
 import { notifyAdmins, notifyUser } from "@/lib/send-notification";
+import { push } from "@/lib/i18n";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -55,14 +56,12 @@ export async function POST() {
         // P5 → provider
         notifyUser(
           user.id,
-          "Your Salon Is Live! 🎉",
-          "You can now start accepting bookings.",
+          push.salonLive(),
           { type: "provider_active" }
         ),
         // A3 → admins
         notifyAdmins(
-          "Salon Setup Complete",
-          `${providerName} is now live`,
+          push.adminSalonLive(providerName),
           { type: "admin_salon_live" }
         ),
       ]);

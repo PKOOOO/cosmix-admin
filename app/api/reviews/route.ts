@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prismadb from "@/lib/prismadb";
 import { getEndUser } from "@/lib/admin-access";
 import { notifyUser } from "@/lib/send-notification";
+import { push } from "@/lib/i18n";
 
 // POST - Create a new review
 export async function POST(req: Request) {
@@ -77,11 +78,9 @@ export async function POST(req: Request) {
     await updateSaloonRating(booking.saloonId);
 
     // P8: tell the salon's provider about the new review (never blocks the response).
-    const snippet = comment ? ` — "${String(comment).slice(0, 80)}"` : "";
     await notifyUser(
       booking.saloon.userId,
-      "New review ⭐",
-      `${"★".repeat(rating)}${"☆".repeat(5 - rating)}${snippet}`,
+      push.newReview(rating, comment ? String(comment) : null),
       { type: "provider_new_review", saloonId: booking.saloonId }
     );
 

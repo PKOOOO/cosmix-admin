@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prismadb from "@/lib/prismadb";
 import { checkAdminAccess } from "@/lib/admin-access";
 import { notifyUser } from "@/lib/send-notification";
+import { push } from "@/lib/i18n";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -80,16 +81,14 @@ export async function POST(
         // P2
         await notifyUser(
           application.userId,
-          "Phase 1 Approved ✓",
-          "Continue to Phase 2 to verify your details.",
+          push.phase1Approved(),
           { type: "provider_phase1_approved" }
         );
       } else if (application.currentPhase === 2) {
         // P4
         await notifyUser(
           application.userId,
-          "Phase 2 Approved ✓",
-          "You're verified. Set up your salon to go live.",
+          push.phase2Approved(),
           { type: "provider_phase2_approved" }
         );
       }

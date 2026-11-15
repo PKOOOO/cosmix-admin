@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { formatEur, type Locale } from './i18n';
 
 // Email goes through Resend's HTTP API when RESEND_API_KEY is set. Railway's
 // Hobby plan blocks outbound SMTP, so the SMTP transport below only works on
@@ -52,6 +53,39 @@ const C = {
 const SERIF = "'Philosopher', Georgia, 'Times New Roman', serif";
 const SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
+const T = {
+  fi: {
+    service: 'Palvelu', salon: 'Salonki', address: 'Osoite', date: 'Päivä', time: 'Aika', paid: 'Maksettu',
+    at: (time: string) => `klo ${time}`,
+    notes: 'Lisätiedot',
+    customerTitle: 'Varauksesi on vahvistettu',
+    customerIntro: (name: string, salon: string) => `Kiitos, ${name}! Odotamme sinua ${salon}-salongissa.`,
+    changeCall: (phone: string) => `Jos haluat muuttaa tai perua varauksen, soita salonkiin: ${phone}.`,
+    changeContact: 'Jos haluat muuttaa tai perua varauksen, ota yhteyttä salonkiin.',
+    customerSubject: (salon: string, date: string, time: string) => `Varaus vahvistettu – ${salon}, ${date} klo ${time}`,
+    customer: 'Asiakas', phone: 'Puhelin', email: 'Sähköposti', paidOnline: 'Maksettu verkossa',
+    salonTitle: 'Uusi varaus',
+    salonIntro: 'Asiakas on varannut ja maksanut ajan. Asiakkaalta ei peritä maksua paikan päällä.',
+    salonFooter: 'Näet ja hallitset varauksia Kosmiks-sovelluksessa.',
+    salonSubject: (service: string, date: string, time: string) => `Uusi varaus: ${service}, ${date} klo ${time}`,
+  },
+  en: {
+    service: 'Service', salon: 'Salon', address: 'Address', date: 'Date', time: 'Time', paid: 'Paid',
+    at: (time: string) => time,
+    notes: 'Notes',
+    customerTitle: 'Your booking is confirmed',
+    customerIntro: (name: string, salon: string) => `Thank you, ${name}! ${salon} is looking forward to seeing you.`,
+    changeCall: (phone: string) => `To change or cancel your booking, call the salon: ${phone}.`,
+    changeContact: 'To change or cancel your booking, contact the salon.',
+    customerSubject: (salon: string, date: string, time: string) => `Booking confirmed – ${salon}, ${date} at ${time}`,
+    customer: 'Customer', phone: 'Phone', email: 'Email', paidOnline: 'Paid online',
+    salonTitle: 'New booking',
+    salonIntro: 'A customer has booked and paid. Nothing is charged at the salon.',
+    salonFooter: 'You can see and manage bookings in the Kosmiks app.',
+    salonSubject: (service: string, date: string, time: string) => `New booking: ${service}, ${date} at ${time}`,
+  },
+};
+
 type BookingEmailData = {
   customerName: string;
   customerEmail: string;
@@ -75,9 +109,6 @@ function escapeHtml(value: string) {
     .replace(/'/g, '&#39;');
 }
 
-function formatEur(amount: number) {
-  return `${amount.toFixed(2).replace('.', ',')} €`;
-}
 
 function firstName(name: string) {
   return name.trim().split(/\s+/)[0] || name;
@@ -98,11 +129,11 @@ const LOGO_URL = 'https://www.kosmiks.com/email-logo.png';
 const LOGO_WIDTH = 50;
 const LOGO_HEIGHT = 72;
 
-function layout({ preheader, title, intro, body, footer }: {
-  preheader: string; title: string; intro: string; body: string; footer: string;
+function layout({ lang, preheader, title, intro, body, footer }: {
+  lang: Locale; preheader: string; title: string; intro: string; body: string; footer: string;
 }) {
   return `<!DOCTYPE html>
-<html lang="fi">
+<html lang="${lang}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -138,101 +169,101 @@ function layout({ preheader, title, intro, body, footer }: {
 </html>`;
 }
 
-function notesBlock(notes?: string) {
+function notesBlock(lang: Locale, notes?: string) {
   if (!notes) return '';
   return `
     <div style="margin-top:20px;padding:14px 16px;background:${C.sand};border-radius:12px;font-family:${SANS};font-size:14px;line-height:1.5;color:${C.brown};">
-      <span style="color:${C.muted};">Lisätiedot</span><br>${escapeHtml(notes)}
+      <span style="color:${C.muted};">${T[lang].notes}</span><br>${escapeHtml(notes)}
     </div>`;
 }
 
 // Email to the customer once their payment is confirmed.
-export function generateUserBookingConfirmationEmail(data: BookingEmailData) {
+export function generateUserBookingConfirmationEmail(data: BookingEmailData, lang: Locale = 'fi') {
   const { customerName, saloonName, saloonAddress, saloonPhone, serviceName, bookingTime, bookingDate, totalAmount, notes } = data;
+  const t = T[lang];
   const name = firstName(customerName);
 
   const rows = [
-    row('Palvelu', serviceName),
-    row('Salonki', saloonName),
-    ...(saloonAddress ? [row('Osoite', saloonAddress)] : []),
-    row('Päivä', bookingDate),
-    row('Aika', `klo ${bookingTime}`),
-    row('Maksettu', formatEur(totalAmount), true),
+    row(t.service, serviceName),
+    row(t.salon, saloonName),
+    ...(saloonAddress ? [row(t.address, saloonAddress)] : []),
+    row(t.date, bookingDate),
+    row(t.time, t.at(bookingTime)),
+    row(t.paid, formatEur(totalAmount, lang), true),
   ].join('');
 
-  const contact = saloonPhone
-    ? `Jos haluat muuttaa tai perua varauksen, soita salonkiin: ${escapeHtml(saloonPhone)}.`
-    : 'Jos haluat muuttaa tai perua varauksen, ota yhteyttä salonkiin.';
-
   const html = layout({
-    preheader: `${serviceName}, ${bookingDate} klo ${bookingTime} – ${saloonName}`,
-    title: 'Varauksesi on vahvistettu',
-    intro: `Kiitos, ${escapeHtml(name)}! Odotamme sinua ${escapeHtml(saloonName)}-salongissa.`,
-    body: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>${notesBlock(notes)}`,
-    footer: contact,
+    lang,
+    preheader: `${serviceName}, ${bookingDate} ${t.at(bookingTime)} – ${saloonName}`,
+    title: t.customerTitle,
+    intro: escapeHtml(t.customerIntro(name, saloonName)),
+    body: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>${notesBlock(lang, notes)}`,
+    footer: escapeHtml(saloonPhone ? t.changeCall(saloonPhone) : t.changeContact),
   });
 
   const text = [
-    `Varauksesi on vahvistettu`,
+    t.customerTitle,
     ``,
-    `Kiitos, ${name}! Odotamme sinua ${saloonName}-salongissa.`,
+    t.customerIntro(name, saloonName),
     ``,
-    `Palvelu: ${serviceName}`,
-    `Salonki: ${saloonName}`,
-    ...(saloonAddress ? [`Osoite: ${saloonAddress}`] : []),
-    `Päivä: ${bookingDate}`,
-    `Aika: klo ${bookingTime}`,
-    `Maksettu: ${formatEur(totalAmount)}`,
-    ...(notes ? [``, `Lisätiedot: ${notes}`] : []),
+    `${t.service}: ${serviceName}`,
+    `${t.salon}: ${saloonName}`,
+    ...(saloonAddress ? [`${t.address}: ${saloonAddress}`] : []),
+    `${t.date}: ${bookingDate}`,
+    `${t.time}: ${t.at(bookingTime)}`,
+    `${t.paid}: ${formatEur(totalAmount, lang)}`,
+    ...(notes ? [``, `${t.notes}: ${notes}`] : []),
     ``,
-    saloonPhone ? `Jos haluat muuttaa tai perua varauksen, soita salonkiin: ${saloonPhone}.` : `Jos haluat muuttaa tai perua varauksen, ota yhteyttä salonkiin.`,
+    saloonPhone ? t.changeCall(saloonPhone) : t.changeContact,
     ``,
     `Kosmiks – kosmiks.com`,
   ].join('\n');
 
-  return { subject: `Varaus vahvistettu – ${saloonName}, ${bookingDate} klo ${bookingTime}`, html, text };
+  return { subject: t.customerSubject(saloonName, bookingDate, bookingTime), html, text };
 }
 
 // Email to the salon owner about a new paid booking.
-export function generateSalonNotificationEmail(data: BookingEmailData & { salonEmail: string }) {
+export function generateSalonNotificationEmail(data: BookingEmailData & { salonEmail: string }, lang: Locale = 'fi') {
   const { customerName, customerEmail, customerPhone, serviceName, bookingTime, bookingDate, totalAmount, notes } = data;
+  const t = T[lang];
 
   const rows = [
-    row('Asiakas', customerName),
-    row('Palvelu', serviceName),
-    row('Päivä', bookingDate),
-    row('Aika', `klo ${bookingTime}`),
-    ...(customerPhone ? [row('Puhelin', customerPhone)] : []),
-    ...(customerEmail ? [row('Sähköposti', customerEmail)] : []),
-    row('Maksettu verkossa', formatEur(totalAmount), true),
+    row(t.customer, customerName),
+    row(t.service, serviceName),
+    row(t.date, bookingDate),
+    row(t.time, t.at(bookingTime)),
+    ...(customerPhone ? [row(t.phone, customerPhone)] : []),
+    ...(customerEmail ? [row(t.email, customerEmail)] : []),
+    row(t.paidOnline, formatEur(totalAmount, lang), true),
   ].join('');
 
   const html = layout({
-    preheader: `${customerName} – ${serviceName}, ${bookingDate} klo ${bookingTime}`,
-    title: 'Uusi varaus',
-    intro: 'Asiakas on varannut ja maksanut ajan. Asiakkaalta ei peritä maksua paikan päällä.',
-    body: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>${notesBlock(notes)}`,
-    footer: 'Näet ja hallitset varauksia Kosmiks-sovelluksessa.',
+    lang,
+    preheader: `${customerName} – ${serviceName}, ${bookingDate} ${t.at(bookingTime)}`,
+    title: t.salonTitle,
+    intro: t.salonIntro,
+    body: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>${notesBlock(lang, notes)}`,
+    footer: t.salonFooter,
   });
 
   const text = [
-    `Uusi varaus`,
+    t.salonTitle,
     ``,
-    `Asiakas on varannut ja maksanut ajan. Asiakkaalta ei peritä maksua paikan päällä.`,
+    t.salonIntro,
     ``,
-    `Asiakas: ${customerName}`,
-    `Palvelu: ${serviceName}`,
-    `Päivä: ${bookingDate}`,
-    `Aika: klo ${bookingTime}`,
-    ...(customerPhone ? [`Puhelin: ${customerPhone}`] : []),
-    ...(customerEmail ? [`Sähköposti: ${customerEmail}`] : []),
-    `Maksettu verkossa: ${formatEur(totalAmount)}`,
-    ...(notes ? [``, `Lisätiedot: ${notes}`] : []),
+    `${t.customer}: ${customerName}`,
+    `${t.service}: ${serviceName}`,
+    `${t.date}: ${bookingDate}`,
+    `${t.time}: ${t.at(bookingTime)}`,
+    ...(customerPhone ? [`${t.phone}: ${customerPhone}`] : []),
+    ...(customerEmail ? [`${t.email}: ${customerEmail}`] : []),
+    `${t.paidOnline}: ${formatEur(totalAmount, lang)}`,
+    ...(notes ? [``, `${t.notes}: ${notes}`] : []),
     ``,
-    `Näet ja hallitset varauksia Kosmiks-sovelluksessa.`,
+    t.salonFooter,
   ].join('\n');
 
-  return { subject: `Uusi varaus: ${serviceName}, ${bookingDate} klo ${bookingTime}`, html, text };
+  return { subject: t.salonSubject(serviceName, bookingDate, bookingTime), html, text };
 }
 
 // Function to send email
@@ -261,8 +292,8 @@ export async function sendEmail(to: string, subject: string, html: string, text:
 }
 
 // Function to send booking confirmation to user
-export async function sendBookingConfirmationToUser(bookingData: BookingEmailData) {
-  const emailContent = generateUserBookingConfirmationEmail(bookingData);
+export async function sendBookingConfirmationToUser(bookingData: BookingEmailData, lang: Locale = 'fi') {
+  const emailContent = generateUserBookingConfirmationEmail(bookingData, lang);
   return await sendEmail(
     bookingData.customerEmail,
     emailContent.subject,
@@ -272,8 +303,8 @@ export async function sendBookingConfirmationToUser(bookingData: BookingEmailDat
 }
 
 // Function to send booking notification to salon
-export async function sendBookingNotificationToSalon(bookingData: BookingEmailData & { salonEmail: string }) {
-  const emailContent = generateSalonNotificationEmail(bookingData);
+export async function sendBookingNotificationToSalon(bookingData: BookingEmailData & { salonEmail: string }, lang: Locale = 'fi') {
+  const emailContent = generateSalonNotificationEmail(bookingData, lang);
   return await sendEmail(
     bookingData.salonEmail,
     emailContent.subject,

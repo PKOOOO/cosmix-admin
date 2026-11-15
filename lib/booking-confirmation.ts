@@ -1,6 +1,8 @@
 import prismadb from "@/lib/prismadb";
 import { sendBookingConfirmationToUser, sendBookingNotificationToSalon } from "@/lib/email";
-import { formatWhen, notifyUser, SALON_TIME_ZONE } from "@/lib/send-notification";
+import { notifyUser } from "@/lib/send-notification";
+import { DEFAULT_LOCALE, formatLongDate, formatTime, push, toLocale } from "@/lib/i18n";
+import { ADMIN_EXTERNAL_ID } from "@/lib/service-auth";
 
 /**
  * Confirms paid bookings: pending → confirmed, then the confirmation emails
@@ -33,8 +35,8 @@ export async function confirmPendingBookings(existingBookings: { id: string; sta
         providerId: string;
         serviceName: string;
         saloonName: string;
-        customerName: string;
-        whenLabel: string;
+        customerName: string | null;
+        bookingTime: Date;
     }> = [];
 
     // Update pending bookings to confirmed status
@@ -68,59 +70,45 @@ export async function confirmPendingBookings(existingBookings: { id: string; sta
 
         confirmedIds.push(booking.id);
 
-        // Prepare email data
-        // In the salon's time zone (the server runs in UTC), e.g.
-        // "maanantai 9. marraskuuta" and "14:00".
-        const bookingDate = new Date(booking.bookingTime).toLocaleDateString('fi-FI', {
-            weekday: 'long',
-            month: 'long',
-            day: 'numeric',
-            timeZone: SALON_TIME_ZONE,
-        });
+        // Each email in its recipient's language. Guests (attached to the
+        // service user) and anyone who never picked a language get Finnish.
+        const customerLang = booking.user && booking.user.clerkId !== ADMIN_EXTERNAL_ID ? toLocale(booking.user.language) : DEFAULT_LOCALE;
+        const salonLang = toLocale(booking.saloon.user.language);
+        const bookingTime = formatTime(booking.bookingTime);
 
-        const bookingTime = new Date(booking.bookingTime).toLocaleTimeString('en-GB', {
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: false,
-            timeZone: SALON_TIME_ZONE,
-        });
-        
         // Send confirmation email to customer
         if (booking.customerEmail) {
             const userEmailPromise = sendBookingConfirmationToUser({
-                customerName: booking.customerName || 'Customer',
+                customerName: booking.customerName || (customerLang === 'en' ? 'Customer' : 'Asiakas'),
                 customerEmail: booking.customerEmail,
                 saloonName: booking.saloon.name,
                 saloonAddress: booking.saloon.address,
                 saloonPhone: booking.saloon.phone,
                 serviceName: booking.service.name,
-                bookingTime: bookingTime,
-                bookingDate: bookingDate,
+                bookingTime,
+                bookingDate: formatLongDate(booking.bookingTime, customerLang),
                 totalAmount: booking.totalAmount || 0,
                 notes: booking.notes || undefined
-            });
+            }, customerLang);
             emailPromises.push(userEmailPromise);
         }
         
         // Send notification email to salon owner
         if (booking.saloon.user.email) {
             const salonEmailPromise = sendBookingNotificationToSalon({
-                customerName: booking.customerName || 'Customer',
+                customerName: booking.customerName || (salonLang === 'en' ? 'Customer' : 'Asiakas'),
                 customerEmail: booking.customerEmail || '',
                 customerPhone: booking.customerPhone || '',
                 saloonName: booking.saloon.name,
                 serviceName: booking.service.name,
-                bookingTime: bookingTime,
-                bookingDate: bookingDate,
+                bookingTime,
+                bookingDate: formatLongDate(booking.bookingTime, salonLang),
                 totalAmount: booking.totalAmount || 0,
                 notes: booking.notes || undefined,
                 salonEmail: booking.saloon.user.email
-            });
+            }, salonLang);
             emailPromises.push(salonEmailPromise);
         }
-
-        // Compact, human-readable label for push bodies, e.g. "Mon 2 Jun at 14:00"
-        const whenLabel = formatWhen(booking.bookingTime);
 
         pushNotifications.push({
             // Ids, not tokens: notifyUser sends to every device of each
@@ -129,8 +117,8 @@ export async function confirmPendingBookings(existingBookings: { id: string; sta
             providerId: booking.saloon.userId,
             serviceName: booking.service.name,
             saloonName: booking.saloon.name,
-            customerName: booking.customerName || 'A customer',
-            whenLabel,
+            customerName: booking.customerName || null,
+            bookingTime: booking.bookingTime,
         });
     }
 
@@ -144,15 +132,13 @@ export async function confirmPendingBookings(existingBookings: { id: string; sta
             // C1 → Customer
             pushPromises.push(notifyUser(
                 n.customerId,
-                "Booking Confirmed ✓",
-                `${n.serviceName} at ${n.saloonName} on ${n.whenLabel}`,
+                push.bookingConfirmed(n.serviceName, n.saloonName, n.bookingTime),
                 { type: "booking_confirmed" }
             ));
             // P7 → Provider
             pushPromises.push(notifyUser(
                 n.providerId,
-                "New Booking 🎉",
-                `${n.customerName} booked ${n.serviceName} on ${n.whenLabel}`,
+                push.newBooking(n.customerName, n.serviceName, n.bookingTime),
                 { type: "new_booking" }
             ));
         }

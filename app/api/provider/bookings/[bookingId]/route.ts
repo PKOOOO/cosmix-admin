@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import prismadb from "@/lib/prismadb";
 import { getEndUser } from "@/lib/admin-access";
-import { formatWhen, notifyUser } from "@/lib/send-notification";
+import { notifyUser } from "@/lib/send-notification";
+import { push } from "@/lib/i18n";
 import { refundBooking, RefundError } from "@/lib/refunds";
 
 const corsHeaders = {
@@ -109,14 +110,9 @@ export async function PUT(
 
     // C2: tell the customer when the salon cancels.
     if (status === "cancelled") {
-      const when = formatWhen(booking.bookingTime);
-      const what = `${booking.saloon.name} cancelled your ${booking.service?.name ?? "booking"} on ${when}.`;
       await notifyUser(
         booking.userId,
-        "Booking cancelled",
-        [what, cancelReason ? `Reason: ${cancelReason}` : null, refundId ? "Your payment will be refunded to your card." : null]
-          .filter(Boolean)
-          .join(" "),
+        push.bookingCancelledBySalon(booking.saloon.name, booking.service?.name ?? null, booking.bookingTime, cancelReason ?? null, !!refundId),
         { type: "customer_booking_cancelled", bookingId: booking.id }
       );
     }

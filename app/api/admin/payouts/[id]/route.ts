@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prismadb from "@/lib/prismadb";
 import { notifyUser } from "@/lib/send-notification";
+import { push } from "@/lib/i18n";
 import { requireHumanAdmin, PAYOUT_STATUSES, PAYOUT_TRANSITIONS, type PayoutStatus } from "@/lib/payouts";
 
 const corsHeaders = {
@@ -12,9 +13,6 @@ const corsHeaders = {
 export async function OPTIONS() {
   return NextResponse.json({}, { headers: corsHeaders });
 }
-
-const eur = (n: number) =>
-  new Intl.NumberFormat("fi-FI", { style: "currency", currency: "EUR" }).format(n);
 
 // PATCH /api/admin/payouts/:id  { status: "sent" | "arrived" | "failed", reference?, failureReason? }
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
@@ -77,8 +75,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
       try {
         await notifyUser(
           payout.userId,
-          "Payout sent 💸",
-          `${eur(payout.amount)} is on its way to your bank account.`,
+          push.payoutSent(payout.amount),
           { type: "provider_payout_sent", payoutId: payout.id },
         );
       } catch (pushError) {

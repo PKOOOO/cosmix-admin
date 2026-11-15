@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import prismadb from "@/lib/prismadb";
 import { checkAdminAccess } from "@/lib/admin-access";
-import { formatWhen, notifyUser } from "@/lib/send-notification";
+import { notifyUser } from "@/lib/send-notification";
+import { push } from "@/lib/i18n";
 import { refundBooking } from "@/lib/refunds";
 
 export async function GET(
@@ -111,16 +112,9 @@ export async function PATCH(
 
         // C3: tell the customer when an admin changes the booking's status.
         if (status && before && before.status !== status) {
-            const label: Record<string, string> = {
-                confirmed: "confirmed",
-                cancelled: "cancelled",
-                completed: "marked as completed",
-                pending: "set back to pending",
-            };
             await notifyUser(
                 booking.userId,
-                "Booking updated",
-                `Your ${booking.service?.name ?? "booking"} at ${booking.saloon.name} on ${formatWhen(booking.bookingTime)} was ${label[status] ?? `updated to ${status}`}.`,
+                push.bookingUpdated(booking.service?.name ?? null, booking.saloon.name, booking.bookingTime, status),
                 { type: "customer_booking_updated", bookingId: booking.id, status }
             );
         }

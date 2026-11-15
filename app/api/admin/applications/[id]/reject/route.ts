@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prismadb from "@/lib/prismadb";
 import { checkAdminAccess } from "@/lib/admin-access";
 import { notifyUser } from "@/lib/send-notification";
+import { push } from "@/lib/i18n";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -49,15 +50,8 @@ export async function POST(
     // Best-effort notification — the rejection is already committed, so a failure
     // here must not affect the response.
     try {
-      const trimmed = reason.trim();
-      // The handler 400s on an empty reason, so the bare sentence is a
-      // fallback in case that validation is ever relaxed — never "undefined".
-      const body = trimmed
-        ? `Your application wasn't approved. Reason: ${trimmed}`
-        : "Your application wasn't approved.";
-
       // P6
-      await notifyUser(application.userId, "Application Update", body, {
+      await notifyUser(application.userId, push.rejected(reason.trim()), {
         type: "provider_rejected",
       });
     } catch (pushError) {

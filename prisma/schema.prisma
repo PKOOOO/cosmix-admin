@@ -29,6 +29,8 @@ model User {
   providerStatus      ProviderStatus  @default(NOT_APPLIED)
   pushToken       String?   // legacy single token; per-device tokens live in PushToken
   pushTokens      PushToken[]
+  // App language ("fi" | "en"), saved by the app; pushes and emails use it.
+  language        String              @default("fi")
 
   // Stripe Connect (Express) account that receives the provider's earnings.
   // Created when the provider first sets up payouts; the flags mirror Stripe
