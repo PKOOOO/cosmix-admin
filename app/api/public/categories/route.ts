@@ -30,6 +30,7 @@ export async function GET(req: Request) {
                         description: true,
                         parentServiceId: true,
                         saloonServices: {
+                            where: { saloon: { deletedAt: null } },
                             select: {
                                 price: true,
                                 durationMinutes: true,

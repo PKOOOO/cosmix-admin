@@ -7,6 +7,8 @@ export async function GET() {
         await requireAdmin();
 
         const users = await prismadb.user.findMany({
+            // Deleted accounts are anonymised records, not people.
+            where: { deletedAt: null },
             select: {
                 id: true,
                 name: true,

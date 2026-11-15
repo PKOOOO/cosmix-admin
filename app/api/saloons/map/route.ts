@@ -35,7 +35,7 @@ export async function GET(req: Request) {
     }
 
     const saloons = await prismadb.saloon.findMany({
-      where: whereClause,
+      where: { ...whereClause, deletedAt: null },
       include: {
         images: true,
         saloonServices: {

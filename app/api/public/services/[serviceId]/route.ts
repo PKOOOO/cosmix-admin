@@ -26,6 +26,7 @@ export async function GET(
                     }
                 },
                 saloonServices: {
+                    where: { saloon: { deletedAt: null } },
                     include: {
                         saloon: {
                             include: {

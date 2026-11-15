@@ -13,6 +13,7 @@ export async function GET(
         const saloonServices = await prismadb.saloonService.findMany({
             where: {
                 saloonId: saloonId,
+                saloon: { deletedAt: null },
                 isAvailable: true // Only return available services
             },
             include: {

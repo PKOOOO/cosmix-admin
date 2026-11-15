@@ -63,7 +63,8 @@ export async function POST(req: Request) {
             const saloonService = await prismadb.saloonService.findFirst({
                 where: {
                     saloonId: saloonId,
-                    serviceId: serviceId
+                    serviceId: serviceId,
+                    saloon: { deletedAt: null },
                 },
                 include: {
                     saloon: {

@@ -7,6 +7,7 @@ export async function GET(req: Request) {
     try {
         // Get all saloons
         const saloons = await prismadb.saloon.findMany({
+            where: { deletedAt: null },
             include: {
                 categories: {
                     select: {

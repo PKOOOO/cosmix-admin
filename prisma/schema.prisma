@@ -31,6 +31,8 @@ model User {
   pushTokens      PushToken[]
   // App language ("fi" | "en"), saved by the app; pushes and emails use it.
   language        String              @default("fi")
+  // Set when the person deleted their account (data anonymised, login removed).
+  deletedAt       DateTime?
 
   // Stripe Connect (Express) account that receives the provider's earnings.
   // Created when the provider first sets up payouts; the flags mirror Stripe
@@ -68,6 +70,8 @@ model Saloon {
   // Location coordinates for map display
   latitude       Float?
   longitude      Float?
+  // Set when the owner deleted their account: hidden from customers, kept for booking history.
+  deletedAt      DateTime?
 
   user           User           @relation(fields: [userId], references: [id])
   saloonServices SaloonService[]

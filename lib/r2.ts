@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 /**
@@ -111,4 +111,11 @@ export async function resolveDocumentUrl(value: string): Promise<string> {
     new GetObjectCommand({ Bucket: config().privateBucket, Key: key }),
     { expiresIn: 1800 }
   );
+}
+
+/** Permanently removes a private document (`r2-private:<key>`). Other values are ignored. */
+export async function deletePrivateDocument(value: string): Promise<void> {
+  if (!value.startsWith(PRIVATE_REF_PREFIX)) return;
+  const key = value.slice(PRIVATE_REF_PREFIX.length);
+  await getClient().send(new DeleteObjectCommand({ Bucket: config().privateBucket, Key: key }));
 }

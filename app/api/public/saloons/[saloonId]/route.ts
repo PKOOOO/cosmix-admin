@@ -47,7 +47,7 @@ export async function GET(
             }
         });
 
-        if (!saloon) {
+        if (!saloon || saloon.deletedAt) {
             return new NextResponse("Saloon not found", { status: 404 });
         }
 

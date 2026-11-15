@@ -67,7 +67,7 @@ export async function GET(
         // Durations of everything this salon offers — a provider can't do two
         // treatments at once, so every booking at the salon blocks its time.
         const salonServices = await prismadb.saloonService.findMany({
-            where: { saloonId },
+            where: { saloonId, saloon: { deletedAt: null } },
             select: { serviceId: true, durationMinutes: true },
         });
         const durationOf = new Map(salonServices.map(s => [s.serviceId, s.durationMinutes || DEFAULT_DURATION]));
