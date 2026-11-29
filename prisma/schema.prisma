@@ -212,6 +212,11 @@ model Booking {
   // connected account (one transfer per booking, source = its charge).
   transferId    String?
 
+  // C4 appointment reminders (lib/booking-reminders.ts): when each push went
+  // out, so the 10-minute cron never sends one twice.
+  reminderDaySentAt  DateTime?
+  reminderSoonSentAt DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

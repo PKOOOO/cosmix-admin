@@ -93,6 +93,14 @@ export const push = {
     ? { title: "Salon setup complete", body: `${name} is now live` }
     : { title: "Salonki perustettu", body: `${name} on nyt mukana` },
 
+  // Appointment reminders (C4): the day before and ~2 h before.
+  reminderDay: (service: string, salon: string, at: Date | string): PushMessage => (l) => l === "en"
+    ? { title: "Appointment reminder", body: `${service} at ${salon}, ${formatWhen(at, l)}` }
+    : { title: "Muistutus varauksesta", body: `${service}, ${salon}, ${formatWhen(at, l)}` },
+  reminderSoon: (service: string, salon: string, address: string | null, at: Date | string): PushMessage => (l) => l === "en"
+    ? { title: `Your appointment at ${formatTime(at)}`, body: `${service} at ${salon}${address ? `, ${address}` : ""}` }
+    : { title: `Varauksesi klo ${formatTime(at)}`, body: `${service}, ${salon}${address ? `, ${address}` : ""}` },
+
   // Bookings (C1–C3, P7, P8)
   bookingConfirmed: (service: string, salon: string, at: Date | string): PushMessage => (l) => l === "en"
     ? { title: "Booking confirmed ✓", body: `${service} at ${salon} on ${formatWhen(at, l)}` }
