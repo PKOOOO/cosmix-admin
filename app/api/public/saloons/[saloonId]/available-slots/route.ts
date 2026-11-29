@@ -1,17 +1,15 @@
 // app/api/public/saloons/[saloonId]/available-slots/route.ts
 import { NextResponse } from "next/server";
-import prismadb from "@/lib/prismadb";
+import { busyIntervals, DEFAULT_DURATION, MINUTE_MS, overlaps, salonDurations } from "@/lib/booking-slots";
 
 // Providers are bookable around the clock: there are no opening hours, so every
 // slot in the customer's calendar day is offered unless it's past or booked.
 // (SaloonTimeSlot rows may still exist from older salons — they are ignored.)
 
-const MINUTE_MS = 60_000;
 const DAY_MINUTES = 24 * 60;
 // Start times sit on a fixed half-hour grid (09:00, 09:30, …) whatever the
 // service length, so customers see tidy times instead of 00:55, 01:50…
 const STEP_MINUTES = 30;
-const DEFAULT_DURATION = 60;
 const FALLBACK_TIME_ZONE = "Europe/Helsinki";
 
 const pad2 = (n: number) => n.toString().padStart(2, "0");
@@ -64,28 +62,11 @@ export async function GET(
         const dayStart = new Date(utcMidnight + offsetMinutes * MINUTE_MS);
         const dayEnd = new Date(dayStart.getTime() + DAY_MINUTES * MINUTE_MS);
 
-        // Durations of everything this salon offers — a provider can't do two
-        // treatments at once, so every booking at the salon blocks its time.
-        const salonServices = await prismadb.saloonService.findMany({
-            where: { saloonId, saloon: { deletedAt: null } },
-            select: { serviceId: true, durationMinutes: true },
-        });
-        const durationOf = new Map(salonServices.map(s => [s.serviceId, s.durationMinutes || DEFAULT_DURATION]));
+        // Same rule as checkout (lib/booking-slots.ts): every booking at the
+        // salon that isn't cancelled blocks its time.
+        const durationOf = await salonDurations(saloonId);
         const serviceDuration = durationOf.get(serviceId) ?? DEFAULT_DURATION;
-
-        // Include the evening before so a late booking running past midnight still blocks.
-        const existingBookings = await prismadb.booking.findMany({
-            where: {
-                saloonId,
-                bookingTime: { gte: new Date(dayStart.getTime() - DAY_MINUTES * MINUTE_MS), lt: dayEnd },
-                status: { not: 'cancelled' },
-            },
-            select: { bookingTime: true, serviceId: true },
-        });
-        const busy = existingBookings.map(b => {
-            const start = new Date(b.bookingTime).getTime();
-            return { start, end: start + (durationOf.get(b.serviceId) ?? DEFAULT_DURATION) * MINUTE_MS };
-        });
+        const busy = await busyIntervals(saloonId, dayStart, dayEnd, durationOf);
 
         const now = Date.now();
         const availableSlots: { time: string; datetime: string }[] = [];
@@ -96,7 +77,7 @@ export async function GET(
 
             // Taken if it overlaps any existing booking at this salon.
             const slotEnd = slotStart + serviceDuration * MINUTE_MS;
-            if (busy.some(b => slotStart < b.end && b.start < slotEnd)) continue;
+            if (overlaps(slotStart, slotEnd, busy)) continue;
 
             availableSlots.push({
                 time: `${pad2(Math.floor(minute / 60))}:${pad2(minute % 60)}`,

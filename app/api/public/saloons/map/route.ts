@@ -80,8 +80,10 @@ export async function GET(req: Request) {
         ? saloon.reviews.reduce((sum, review) => sum + review.rating, 0) / saloon.reviews.length
         : 0;
 
+      // The salon's phone is never public: customers book through the app (16 Nov 2026).
+      const { phone: _phone, ...publicSaloon } = saloon;
       return {
-        ...saloon,
+        ...publicSaloon,
         // Public endpoint: reviewers appear by first name only.
         reviews: saloon.reviews.map((review) => ({
           ...review,

@@ -32,7 +32,8 @@ export async function GET(req: Request) {
             }
         });
 
-        return NextResponse.json(saloons);
+        // The salon's phone is never public: customers book through the app (16 Nov 2026).
+        return NextResponse.json(saloons.map(({ phone: _phone, ...saloon }) => saloon));
 
     } catch (error) {
         console.log('[PUBLIC_SALOONS_GET]', error);

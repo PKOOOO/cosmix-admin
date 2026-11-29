@@ -3,6 +3,11 @@ import { NextResponse } from "next/server";
 import prismadb from "@/lib/prismadb";
 import { confirmPendingBookings } from "@/lib/booking-confirmation";
 import { getEndUser } from "@/lib/admin-access";
+import { busyIntervals, DEFAULT_DURATION, lockSalon, MINUTE_MS, overlaps, salonDurations } from "@/lib/booking-slots";
+
+// Thrown inside the booking transaction when the chosen time was taken in the
+// meantime; answered with 409 { code: "slot_taken" } and nothing is created.
+class SlotTakenError extends Error {}
 
 const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
@@ -47,6 +52,16 @@ export async function POST(req: Request) {
             hasPhone: !!customerInfo?.phone,
         });
         
+
+        // The chosen start time must be a real, future time (1 min slack for
+        // a customer who taps "Pay" right at the slot's start).
+        const bookingTime = new Date(customerInfo?.bookingTime);
+        if (Number.isNaN(bookingTime.getTime()) || bookingTime.getTime() < Date.now() - MINUTE_MS) {
+            return NextResponse.json(
+                { error: "This time is no longer available", code: "slot_taken" },
+                { status: 409, headers: corsHeaders }
+            );
+        }
 
         // Calculate total amount and validate services
         let totalAmount = 0;
@@ -121,29 +136,55 @@ export async function POST(req: Request) {
             }
         }
 
-        // Create bookings first (with pending status)
-        const bookings = [];
-        const emailPromises = [];
-        
-        for (const { saloonService, saloonId, serviceId } of servicesData) {
-            // Create booking with pending status (will be confirmed after payment)
-            const booking = await prismadb.booking.create({
-                data: {
-                    userId: userId,
-                    saloonId: saloonId,
-                    serviceId: serviceId,
-                    bookingTime: new Date(customerInfo.bookingTime),
-                    status: 'pending', // Pending until payment is confirmed
-                    paymentMethod: 'online',
-                    totalAmount: saloonService.price,
-                    notes: customerInfo.notes || '',
-                    customerName: customerInfo.name,
-                    customerPhone: customerInfo.phone,
-                    customerEmail: customerInfo.email,
+        // Re-check the time and create the bookings (pending until payment) in
+        // one transaction, holding a per-salon lock: the time picker only hid
+        // taken times when it loaded, so two customers paying for the same
+        // time at the same moment would otherwise both get it.
+        let bookings: Awaited<ReturnType<typeof prismadb.booking.create>>[];
+        try {
+            bookings = await prismadb.$transaction(async (tx) => {
+                const saloonIds = Array.from(new Set(servicesData.map(d => d.saloonId))).sort();
+                for (const id of saloonIds) await lockSalon(tx, id);
+
+                for (const id of saloonIds) {
+                    const durations = await salonDurations(id, tx);
+                    const busy = await busyIntervals(id, bookingTime, new Date(bookingTime.getTime() + 24 * 60 * MINUTE_MS), durations, tx);
+                    for (const { serviceId } of servicesData.filter(d => d.saloonId === id)) {
+                        const start = bookingTime.getTime();
+                        const end = start + (durations.get(serviceId) ?? DEFAULT_DURATION) * MINUTE_MS;
+                        if (overlaps(start, end, busy)) throw new SlotTakenError();
+                    }
                 }
+
+                const created = [];
+                for (const { saloonService, saloonId, serviceId } of servicesData) {
+                    created.push(await tx.booking.create({
+                        data: {
+                            userId: userId,
+                            saloonId: saloonId,
+                            serviceId: serviceId,
+                            bookingTime,
+                            status: 'pending', // Pending until payment is confirmed
+                            paymentMethod: 'online',
+                            totalAmount: saloonService.price,
+                            notes: customerInfo.notes || '',
+                            customerName: customerInfo.name,
+                            customerPhone: customerInfo.phone,
+                            customerEmail: customerInfo.email,
+                        }
+                    }));
+                }
+                return created;
             });
-            
-            bookings.push(booking);
+        } catch (error) {
+            if (error instanceof SlotTakenError) {
+                console.log('[CHECKOUT_POST] Slot taken in the meantime:', { bookingTime: bookingTime.toISOString() });
+                return NextResponse.json(
+                    { error: "This time was just booked by someone else", code: "slot_taken" },
+                    { status: 409, headers: corsHeaders }
+                );
+            }
+            throw error;
         }
 
         // Create Stripe PaymentIntent
@@ -170,7 +211,18 @@ export async function POST(req: Request) {
             },
         };
 
-        const paymentIntent = await stripe.paymentIntents.create(intentParams);
+        let paymentIntent: Stripe.PaymentIntent;
+        try {
+            paymentIntent = await stripe.paymentIntents.create(intentParams);
+        } catch (error) {
+            // No payment can happen for these bookings: free their time now
+            // instead of leaving it blocked until they expire.
+            await prismadb.booking.updateMany({
+                where: { id: { in: bookings.map(b => b.id) }, status: 'pending' },
+                data: { status: 'cancelled', cancelReason: 'Payment could not be started' },
+            });
+            throw error;
+        }
 
         // Bind each booking to the PaymentIntent that pays for it. This is the
         // authoritative ownership link PATCH checks, and unlike Stripe metadata

@@ -91,7 +91,8 @@ export async function GET(req: Request) {
       },
     });
 
-    return NextResponse.json(saloons);
+    // The phone is only for the owner's own salon screen (owned=1); never in the public list.
+    return NextResponse.json(owned ? saloons : saloons.map(({ phone: _phone, ...saloon }) => saloon));
   } catch (error) {
     console.log("[SALOONS_GET]", error);
     return new NextResponse("Internal error", { status: 500 });

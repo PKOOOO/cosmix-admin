@@ -1,7 +1,7 @@
 // app/api/saloons/[saloonId]/route.ts
 import { NextResponse } from "next/server";
 import prismadb from "@/lib/prismadb";
-import { checkWriteAccess } from "@/lib/admin-access";
+import { checkAdminAccess, checkWriteAccess } from "@/lib/admin-access";
 
 export async function GET(
   req: Request,
@@ -34,7 +34,14 @@ export async function GET(
       return new NextResponse("Saloon not found", { status: 404 });
     }
 
-    return NextResponse.json(saloon);
+    // The phone is shown only to the salon's owner (provider salon screen) and
+    // admins — never to customers or key-only callers (16 Nov 2026).
+    const { isAdmin, user } = await checkAdminAccess();
+    if (isAdmin || (user && user.id === saloon.userId)) {
+      return NextResponse.json(saloon);
+    }
+    const { phone: _phone, ...publicSaloon } = saloon;
+    return NextResponse.json(publicSaloon);
   } catch (error) {
     console.log("[SALOON_GET]", error);
     return new NextResponse("Internal error", { status: 500 });

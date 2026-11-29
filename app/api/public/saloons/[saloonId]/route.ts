@@ -57,8 +57,10 @@ export async function GET(
             : 0;
 
         // Transform the data to include calculated fields
+        // The salon's phone is never public: customers book through the app (16 Nov 2026).
+        const { phone: _phone, ...publicSaloon } = saloon;
         const saloonWithRating = {
-            ...saloon,
+            ...publicSaloon,
             averageRating: avgRating,
             reviewCount: saloon.reviews.length
         };
