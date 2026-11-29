@@ -1,28 +1,11 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+    // The API serves no Next.js images. Turning the optimizer off makes
+    // /_next/image answer 404, which closes the critical Next 14 advisories in
+    // the Image Optimization API (remote code execution via AVIF/SVG, DoS).
+    // Keep it off until Next is upgraded (29 Nov 2026).
     images: {
-        remotePatterns: [
-            {
-                protocol: 'https',
-                hostname: 'media.kosmiks.com',
-            },
-            {
-                protocol: 'https',
-                hostname: 'cdn.brandfetch.io',
-            },
-            {
-                protocol: 'https',
-                hostname: 'ucarecdn.com',
-            },
-            {
-                protocol: 'https',
-                hostname: 'js.stripe.com',
-            },
-            {
-                protocol: 'https',
-                hostname: 'www.paytrail.com',
-            },
-        ],
+        unoptimized: true,
     },
     output: "standalone",
 

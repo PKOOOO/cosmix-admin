@@ -1,24 +1,9 @@
-import nodemailer from 'nodemailer';
 import { formatEur, type Locale } from './i18n';
 
-// Email goes through Resend's HTTP API when RESEND_API_KEY is set. Railway's
-// Hobby plan blocks outbound SMTP, so the SMTP transport below only works on
-// Pro (or locally). Short timeouts: a blocked SMTP port used to hang for
-// nodemailer's default 2 minutes per email.
+// Email goes through Resend's HTTP API (RESEND_API_KEY). The old Gmail SMTP
+// fallback (nodemailer) was removed on 29 Nov 2026: Railway Hobby blocks
+// outbound SMTP anyway, and nodemailer had open security advisories.
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
-
-const transporter = nodemailer.createTransport({
-  host: process.env.SMTP_HOST,
-  port: parseInt(process.env.SMTP_PORT || '587'),
-  secure: false, // true for 465, false for other ports
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASSWORD,
-  },
-  connectionTimeout: 10_000,
-  greetingTimeout: 10_000,
-  socketTimeout: 15_000,
-});
 
 async function sendWithResend(to: string, subject: string, html: string, text: string) {
   const res = await fetch('https://api.resend.com/emails', {
@@ -269,22 +254,13 @@ export function generateSalonNotificationEmail(data: BookingEmailData & { salonE
 // Function to send email
 export async function sendEmail(to: string, subject: string, html: string, text: string) {
   try {
-    const mailOptions = {
-      from: process.env.SMTP_FROM,
-      to: to,
-      subject: subject,
-      html: html,
-      text: text,
-    };
-
-    if (RESEND_API_KEY) {
-      const id = await sendWithResend(to, subject, html, text);
-      console.log('Email sent successfully (Resend):', id);
-      return { success: true, messageId: id };
+    if (!RESEND_API_KEY) {
+      console.error('Email not sent: RESEND_API_KEY is not set');
+      return { success: false, error: new Error('RESEND_API_KEY missing') };
     }
-    const result = await transporter.sendMail(mailOptions);
-    console.log('Email sent successfully:', result.messageId);
-    return { success: true, messageId: result.messageId };
+    const id = await sendWithResend(to, subject, html, text);
+    console.log('Email sent successfully (Resend):', id);
+    return { success: true, messageId: id };
   } catch (error) {
     console.error('Error sending email:', error);
     return { success: false, error: error };

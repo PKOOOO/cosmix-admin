@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { isAuthorizedRequest } from "./lib/service-auth";
+import { clientIp, hit, ruleFor } from "./lib/rate-limit";
 
 const allowedOrigins = [
     process.env.FRONTEND_STORE_URL || "http://192.168.1.148:3001",
@@ -88,6 +89,19 @@ function looksLikeValidJWT(token: string): boolean {
 
 // Simple bearer-key middleware; no browser logins.
 const bearerAuthMiddleware = async (req: NextRequest) => {
+    // Rate limit first, before any auth work (lib/rate-limit.ts).
+    const rule = ruleFor(req.method, req.nextUrl.pathname);
+    if (rule) {
+        const result = hit(clientIp(req.headers), rule);
+        if (!result.ok) {
+            console.warn(`[RATE_LIMIT] ${result.rule} ${req.method} ${req.nextUrl.pathname}`);
+            return NextResponse.json(
+                { error: "Too many requests", code: "rate_limited" },
+                { status: 429, headers: { "Retry-After": String(result.retryAfterSec) } },
+            );
+        }
+    }
+
     const response = NextResponse.next();
 
     // **CRITICAL FIX**: Capture X-User-Token header and set as cookie
